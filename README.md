@@ -13,7 +13,51 @@
             padding: 0;
             user-select: none;
             -webkit-user-select: none;
-            touch-action: none; /* Previne scroll/zoom no mobile durante o jogo */
+        }
+
+        body, html {
+            width: 100%;
+            height: 100%;
+            background-color: #05050a;
+            color: #ffffff;
+            font-family: 'Orbitron', sans-serif;
+            overflow: hidden;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Container Principal do Jogo */
+        #game-wrapper {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #0d0e21 0%, #030308 100%);
+        }
+
+        /* Canvas Responsivo (touch-action apenas no canvas para não bloquear botões) */
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            touch-action: none;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* HUD Superior (Pontuação, Vidas, Recorde) */
+        #hud {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            padding: 15px 25px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            pointer-events: none;
+            z-index: 20;
         }
 
         body, html {
@@ -154,7 +198,7 @@
         .overlay-screen {
             position: absolute;
             inset: 0;
-            background: rgba(5, 5, 12, 0.85);
+            background: rgba(5, 5, 12, 0.88);
             backdrop-filter: blur(6px);
             display: flex;
             flex-direction: column;
@@ -162,8 +206,14 @@
             align-items: center;
             text-align: center;
             padding: 20px;
-            z-index: 20;
+            z-index: 50;
+            pointer-events: auto;
             transition: opacity 0.3s ease;
+        }
+
+        .hidden {
+            display: none !important;
+            pointer-events: none !important;
         }
 
         .hidden {
@@ -191,7 +241,11 @@
 
         /* Botões Neon Estilizados */
         .neon-btn {
-            background: transparent;
+            position: relative;
+            z-index: 60;
+            pointer-events: auto;
+            touch-action: manipulation;
+            background: rgba(0, 243, 255, 0.08);
             color: #00f3ff;
             font-family: 'Orbitron', sans-serif;
             font-size: 1.2rem;
@@ -343,7 +397,7 @@
             <div class="control-card">📱 <span>CELULAR:</span> Toque e arraste em qualquer lugar</div>
         </div>
 
-        <button id="start-btn" class="neon-btn">INICIAR MISSÃO</button>
+        <button id="start-btn" type="button" class="neon-btn">INICIAR MISSÃO</button>
     </div>
 
     <!-- Tela de Game Over -->
@@ -361,13 +415,7 @@
                 <span style="color: #8892b0;">MELHOR RECORDE:</span>
                 <span id="final-highscore" style="color: #ff007f; font-weight: bold;">0</span>
             </div>
-            <div class="stat-row">
-                <span style="color: #8892b0;">ONDA ALCANÇADA:</span>
-                <span id="final-wave" style="color: #00ff88; font-weight: bold;">1</span>
-            </div>
-        </div>
-
-        <button id="restart-btn" class="neon-btn pink">JOGAR NOVAMENTE</button>
+        <button id="restart-btn" type="button" class="neon-btn pink">JOGAR NOVAMENTE</button>
     </div>
 </div>
 
@@ -387,12 +435,18 @@ class SoundSystem {
     }
 
     init() {
-        if (!this.ctx) {
-            const AudioContext = window.AudioContext || window.webkitAudioContext;
-            this.ctx = new AudioContext();
-        }
-        if (this.ctx.state === 'suspended') {
-            this.ctx.resume();
+        try {
+            if (!this.ctx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) {
+                    this.ctx = new AudioContext();
+                }
+            }
+            if (this.ctx && this.ctx.state === 'suspended') {
+                this.ctx.resume().catch(() => {});
+            }
+        } catch (e) {
+            console.warn('Áudio indisponível ou bloqueado pelo navegador:', e);
         }
     }
 
@@ -529,6 +583,7 @@ let highScore = parseInt(localStorage.getItem('neon_defender_highscore')) || 0;
 let wave = 1;
 let screenShake = 0;
 let lastTime = 0;
+let player = null;
 
 highScoreEl.textContent = highScore;
 
@@ -552,8 +607,14 @@ const pointer = { active: false, x: width / 2, y: height * 0.8 };
 
 window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
-    if (e.code === 'Space' && gameState === 'PLAYING') {
+    if (e.code === 'Space') {
         e.preventDefault();
+        if (gameState !== 'PLAYING') {
+            startGame();
+        }
+    } else if (e.code === 'Enter' && gameState !== 'PLAYING') {
+        e.preventDefault();
+        startGame();
     }
 });
 
@@ -971,7 +1032,6 @@ class Particle {
 
 // --- GERENCIAMENTO DO JOGO ---
 let stars = Array.from({ length: 70 }, () => new Star());
-let player = null;
 let bullets = [];
 let asteroids = [];
 let powerups = [];
@@ -1028,7 +1088,10 @@ function updateHUD() {
 }
 
 function startGame() {
-    sound.init();
+    try {
+        sound.init();
+    } catch (e) {}
+
     score = 0;
     wave = 1;
     bullets = [];
@@ -1055,7 +1118,6 @@ function triggerGameOver() {
 
     document.getElementById('final-score').textContent = score;
     document.getElementById('final-highscore').textContent = highScore;
-    document.getElementById('final-wave').textContent = wave;
     
     const recordMsg = document.getElementById('new-record-msg');
     if (isNewRecord) recordMsg.classList.remove('hidden');
@@ -1236,10 +1298,28 @@ function gameLoop(timestamp) {
 }
 
 // --- EVENTOS DE INTERFACE ---
-document.getElementById('start-btn').addEventListener('click', startGame);
-document.getElementById('restart-btn').addEventListener('click', startGame);
+const startBtn = document.getElementById('start-btn');
+const restartBtn = document.getElementById('restart-btn');
 
-soundBtn.addEventListener('click', () => {
+function bindStartTrigger(btn) {
+    if (!btn) return;
+    btn.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        startGame();
+    });
+    btn.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        startGame();
+    }, { passive: false });
+}
+
+bindStartTrigger(startBtn);
+bindStartTrigger(restartBtn);
+
+soundBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
     sound.init();
     const isMuted = sound.toggleMute();
     soundBtn.textContent = isMuted ? '🔇 MUDO' : '🔊 SOM';
@@ -1248,10 +1328,15 @@ soundBtn.addEventListener('click', () => {
 });
 
 // Inicia o loop visual ao carregar a página
-window.onload = function() {
+if (document.readyState === 'complete') {
     lastTime = performance.now();
     requestAnimationFrame(gameLoop);
-};
+} else {
+    window.addEventListener('load', () => {
+        lastTime = performance.now();
+        requestAnimationFrame(gameLoop);
+    });
+}
 </script>
 </body>
 </html>
